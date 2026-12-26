@@ -20,9 +20,9 @@ class Item {
 }
 
 class Prop {
-  Prop(this.node, this.x, this.y, this.z);
+  Prop(this.node, this.x, this.y, this.z, this.back);
   final Node node;
-  final double x, y, z;
+  final double x, y, z, back;
 }
 
 class Game extends StatefulWidget {
@@ -35,11 +35,11 @@ class _GameState extends State<Game> with SingleTickerProviderStateMixin {
   final scene = Scene();
   final rnd = Random();
   final items = <Item>[], coins = <Item>[];
-  final sleepers = <Node>[];
+  final models = <String, Node>{};
   final props = <Prop>[];
   static const span = 98.0; // scenery repeats after this distance
   late final Ticker ticker;
-  late final Node girl, police, dog, train, bench, building;
+  late final Node girl, police, dog;
   Duration last = Duration.zero;
   bool ready = false, playing = false;
   String? error;
@@ -61,9 +61,41 @@ class _GameState extends State<Game> with SingleTickerProviderStateMixin {
     super.dispose();
   }
 
+  final meshes = <String, Mesh>{};
+
   Node box(double w, double h, double d, vm.Vector4 color) => Node(
-      mesh: Mesh(CuboidGeometry(vm.Vector3(w, h, d)),
-          UnlitMaterial()..baseColorFactor = color));
+      mesh: meshes.putIfAbsent(
+          '$w $h $d $color',
+          () => Mesh(CuboidGeometry(vm.Vector3(w, h, d)),
+              UnlitMaterial()..baseColorFactor = color)));
+
+  vm.Vector4 rgb(int hex) => vm.Vector4(((hex >> 16) & 255) / 255,
+      ((hex >> 8) & 255) / 255, (hex & 255) / 255, 1);
+
+  // A flat round disc made from turned squares
+  Node coin() {
+    final gold = rgb(0xFFB300);
+    final node = Node();
+    for (var i = 0; i < 4; i++) {
+      node.add(box(0.5, 0.5, 0.1 + i * 0.002, gold)
+        ..rotation = vm.Quaternion.axisAngle(vm.Vector3(0, 0, 1), i * pi / 8));
+    }
+    return node;
+  }
+
+  Node barrier() {
+    final node = Node()
+      ..add(box(1.8, 0.8, 0.2, rgb(0xEEEEEE))..position = vm.Vector3(0, 0.3, 0));
+    for (var i = -1; i <= 1; i++) {
+      node.add(box(0.24, 0.92, 0.22, rgb(0xC62828))
+        ..position = vm.Vector3(i * 0.55, 0.3, 0)
+        ..rotation = vm.Quaternion.axisAngle(vm.Vector3(0, 0, 1), -pi / 6));
+    }
+    for (final p in [-0.75, 0.75]) {
+      node.add(box(0.14, 0.5, 0.14, rgb(0x15151C))..position = vm.Vector3(p, -0.2, 0));
+    }
+    return node;
+  }
 
   Future<Node> model(String name, double turn) async {
     final inner = await Node.fromGlbAsset('assets/$name.glb');
@@ -82,22 +114,14 @@ class _GameState extends State<Game> with SingleTickerProviderStateMixin {
     girl = await model('girl', girlTurn);
     police = await model('police', policeTurn);
     dog = await model('dog', dogTurn);
-    train = await model('train', 0);
-    bench = await model('bench', 0);
-    building = await model('building', 0);
+    for (final name in [
+      'sky', 'track', 'tile', 'road', 'grass', 'ocean', 'city', 'building',
+      'bench', 'train', 'train_orange', 'train_yellow', 'train_white'
+    ]) {
+      models[name] = await model(name, 0);
+    }
     scene.add(box(9, 0.1, 140, vm.Vector4(0.12, 0.11, 0.1, 1))
       ..position = vm.Vector3(0, -0.15, 55));
-    for (var l = -1; l <= 1; l++) {
-      for (final r in [-0.55, 0.55]) {
-        scene.add(box(0.1, 0.1, 140, vm.Vector4(0.6, 0.65, 0.7, 1))
-          ..position = vm.Vector3(l * 2.2 + r, 0, 55));
-      }
-    }
-    for (var i = 0; i < 40; i++) {
-      final s = box(7.4, 0.05, 0.35, vm.Vector4(0.25, 0.13, 0.07, 1));
-      sleepers.add(s);
-      scene.add(s);
-    }
     scenery();
     scene.add(girl);
     scene.add(police);
@@ -107,57 +131,70 @@ class _GameState extends State<Game> with SingleTickerProviderStateMixin {
     setState(() => ready = true);
   }
 
-  void prop(Node node, double x, double y, double z) {
-    props.add(Prop(node, x, y, z));
+  Node copy(String name, [double turn = 0]) {
+    final node = Node()..add(models[name]!.clone());
+    node.rotation = vm.Quaternion.axisAngle(vm.Vector3(0, 1, 0), turn);
+    return node;
+  }
+
+  void prop(Node node, double x, double y, double z, [double back = 8]) {
+    props.add(Prop(node, x, y, z, back));
     scene.add(node);
   }
 
   void scenery() {
-    final grass = vm.Vector4(0.25, 0.55, 0.2, 1);
-    final stone = vm.Vector4(0.7, 0.68, 0.62, 1);
-    final yellow = vm.Vector4(0.95, 0.75, 0.1, 1);
-    final leaf = vm.Vector4(0.13, 0.42, 0.16, 1);
-    final light = vm.Vector4(0.2, 0.52, 0.18, 1);
-    final wood = vm.Vector4(0.36, 0.22, 0.12, 1);
-    final bin = vm.Vector4(0.1, 0.35, 0.4, 1);
-    final dark = vm.Vector4(0.12, 0.13, 0.16, 1);
+    final pole = rgb(0x1A1C24);
+    scene.add(copy('sky')..position = vm.Vector3(0, 0, 30));
+    scene.add(box(90, 0.1, 160, rgb(0x2B2B30))..position = vm.Vector3(0, -0.7, 55));
+
+    for (var i = 0; i < 20; i++) {
+      final z = i * 4.9;
+      for (final x in [-2.2, 0.0, 2.2]) {
+        prop(copy('track'), x, -0.06, z, 10);
+      }
+      prop(copy('tile'), -5.0, 0.3, z, 10);
+      prop(copy('tile'), 5.0, 0.3, z, 10);
+    }
+
+    for (var i = 0; i < 10; i++) {
+      for (final s in [-1.0, 1.0]) {
+        prop(copy('road'), s * 8.6, -0.02, i * 9.8 + 2, 12);
+        prop(copy('grass', i * 0.7), s * (i.isOdd ? 6.8 : 11.4), -0.1,
+            i * 9.8 + (s + 1) * 2, 10);
+      }
+      prop(copy('ocean'), -15, -0.35, i * 9.8, 12);
+    }
 
     for (final s in [-1.0, 1.0]) {
-      // Platform, yellow edge and grass stay still
-      scene.add(box(2.4, 0.5, 140, stone)..position = vm.Vector3(s * 5.0, 0.1, 55));
-      scene.add(box(0.2, 0.52, 140, yellow)..position = vm.Vector3(s * 3.85, 0.11, 55));
-      scene.add(box(30, 0.1, 140, grass)..position = vm.Vector3(s * 21.0, -0.2, 55));
-
       for (var i = 0; i < 7; i++) {
-        final z = i * 14.0;
-
-        final tree = Node()
-          ..add(box(0.35, 1.8, 0.35, wood)..position = vm.Vector3(0, 0.9, 0))
-          ..add(box(1.8, 1.2, 1.8, leaf)..position = vm.Vector3(0, 2.3, 0))
-          ..add(box(1.3, 1.1, 1.3, light)
-            ..position = vm.Vector3(0, 3.2, 0)
-            ..rotation = vm.Quaternion.axisAngle(vm.Vector3(0, 1, 0), pi / 4));
-        prop(tree, s * 7.4, 0, z);
-
-        final house = Node()..add(building.clone());
-        final tall = 0.8 + rnd.nextInt(6) * 0.12;
-        house.scale = vm.Vector3(1, tall, 1);
-        prop(house, s * 12.5, 0, z + 5);
-
-        final seat = Node()..add(bench.clone());
-        seat.rotation = vm.Quaternion.axisAngle(vm.Vector3(0, 1, 0), s * pi / 2);
-        prop(seat, s * 5.4, 0.35, z + 7);
-
-        final trash = Node()
-          ..add(box(0.55, 0.8, 0.55, bin)..position = vm.Vector3(0, 0.4, 0))
-          ..add(box(0.65, 0.12, 0.65, dark)..position = vm.Vector3(0, 0.86, 0));
-        prop(trash, s * 4.5, 0.35, z + 10);
-
+        prop(copy('bench', -s * pi / 2), s * 5.4, 0.32, i * 14.0 + 3);
         final lamp = Node()
-          ..add(box(0.14, 3.4, 0.14, dark)..position = vm.Vector3(0, 1.7, 0))
-          ..add(box(0.7, 0.25, 0.4, yellow)..position = vm.Vector3(-s * 0.25, 3.4, 0));
-        prop(lamp, s * 6.0, 0.35, z + 2);
+          ..add(box(0.12, 3.6, 0.12, pole)..position = vm.Vector3(0, 1.8, 0))
+          ..add(box(0.45, 0.22, 0.35, rgb(0xFFF3B0))..position = vm.Vector3(-s * 0.3, 3.6, 0));
+        prop(lamp, s * 6.0, 0.3, i * 14.0 + 10);
       }
+      for (var i = 0; i < 2; i++) {
+        prop(copy('city'), s > 0 ? 24 : -32, -0.2, i * 49.0, 35);
+      }
+      for (var i = 0; i < 3; i++) {
+        prop(copy('building'), s > 0 ? 13 : -21.5, 0, i * 32.66 + 9, 10);
+      }
+    }
+
+    for (var i = 0; i < 5; i++) {
+      final gate = Node()
+        ..add(box(8.4, 0.3, 0.3, pole)..position = vm.Vector3(0, 5.0, 0))
+        ..add(box(8.4, 0.1, 0.1, pole)..position = vm.Vector3(0, 4.3, 0));
+      for (final p in [-4.1, 4.1]) {
+        gate.add(box(0.25, 5.0, 0.25, pole)..position = vm.Vector3(p, 2.5, 0));
+      }
+      for (var l = -1; l <= 1; l++) {
+        gate
+          ..add(box(0.4, 0.8, 0.2, pole)..position = vm.Vector3(l * 2.2, 4.3, -0.1))
+          ..add(box(0.2, 0.2, 0.05, rgb(0x2EE66B))..position = vm.Vector3(l * 2.2, 4.5, -0.23))
+          ..add(box(0.2, 0.2, 0.05, rgb(0xE53935))..position = vm.Vector3(l * 2.2, 4.15, -0.23));
+      }
+      prop(gate, 0, 0, i * 19.6 + 12);
     }
   }
 
@@ -179,13 +216,10 @@ class _GameState extends State<Game> with SingleTickerProviderStateMixin {
     final up = jumpTime < 0 ? 0.0 : sin(pi * jumpTime / 0.7) * 2;
     girl.position = vm.Vector3(x * side, up, 0);
     final bounce = sin(distance * 2.2).abs();
-    police.position = vm.Vector3(x * side - 0.9, bounce * 0.2, -1.8);
-    dog.position = vm.Vector3(x * side + 0.9, (1 - bounce) * 0.3, -1.4);
+    police.position = vm.Vector3(x * side - 1.0, bounce * 0.2, -2.6);
+    dog.position = vm.Vector3(x * side + 1.0, (1 - bounce) * 0.3, -2.2);
     for (final p in props) {
-      p.node.position = vm.Vector3(p.x, p.y, (p.z - distance) % span - 8);
-    }
-    for (var i = 0; i < sleepers.length; i++) {
-      sleepers[i].position = vm.Vector3(0, -0.05, i * 2.0 - distance % 2 - 8);
+      p.node.position = vm.Vector3(p.x, p.y, (p.z - distance) % span - p.back + 2);
     }
   }
 
@@ -195,15 +229,15 @@ class _GameState extends State<Game> with SingleTickerProviderStateMixin {
     for (var n = 0; n < blocked; n++) {
       final isTrain = rnd.nextBool();
       final node = isTrain
-          ? (Node()
-            ..add(train.clone())
-            ..scale = vm.Vector3(1.5, 1.6, 1))
-          : box(1.6, 0.8, 0.3, vm.Vector4(0.9, 0.1, 0.1, 1));
+          ? copy(const [
+              'train', 'train_orange', 'train_yellow', 'train_white'
+            ][rnd.nextInt(4)])
+          : barrier();
       items.add(Item(node, lanes[n], 60, isTrain));
       scene.add(node);
     }
     for (var c = 0; c < 5; c++) {
-      final node = box(0.45, 0.45, 0.1, vm.Vector4(1, 0.7, 0, 1));
+      final node = coin();
       coins.add(Item(node, lanes[2], 60 + c * 2, false));
       scene.add(node);
     }
@@ -288,14 +322,10 @@ class _GameState extends State<Game> with SingleTickerProviderStateMixin {
                       begin: Alignment.topCenter,
                       end: Alignment.center,
                       colors: [Color(0xFF3F7FD0), Color(0xFFCDEBFF)]))),
-          for (final c in const [(-0.7, -0.8), (0.1, -0.65), (0.75, -0.85)])
-            Align(
-                alignment: Alignment(c.$1, c.$2),
-                child: const Icon(Icons.cloud, size: 110, color: Colors.white70)),
           SceneView(scene,
               camera: PerspectiveCamera(
-                  position: vm.Vector3(0, 4.5, -7),
-                  target: vm.Vector3(0, 1, 6))),
+                  position: vm.Vector3(0, 4.2, -7),
+                  target: vm.Vector3(0, 1.6, 8))),
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(16),
